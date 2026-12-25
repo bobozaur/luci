@@ -5214,9 +5214,8 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 		renderChangeIndicator(changes) {
 			let n_changes = 0;
 
-			for (const config in changes)
-				if (changes.hasOwnProperty(config))
-					n_changes += changes[config].length;
+			for (const config of Object.keys(changes))
+				n_changes += changes[config].length || 1;
 
 			this.changes = changes;
 			this.setIndicator(n_changes);
@@ -5282,11 +5281,12 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 					}, [ _('Revert') ])])])
 		]);
 
-			for (const config in this.changes) {
-				if (!this.changes.hasOwnProperty(config))
-					continue;
-
+			for (const config of Object.keys(this.changes)) {
 				list.appendChild(E('h5', '# /etc/config/%s'.format(config)));
+
+				if (!this.changes[config].length)
+					list.appendChild(E('p', { 'class': 'alert-message warning' },
+						_('Pending changes could not be read. Revert discards all pending changes, including those for other packages.')));
 
 				for (let i = 0, added = null; i < this.changes[config].length; i++) {
 					const chg = this.changes[config][i];
