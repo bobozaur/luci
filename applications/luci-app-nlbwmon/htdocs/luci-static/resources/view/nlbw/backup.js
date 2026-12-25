@@ -12,10 +12,12 @@ return view.extend({
 		if (!L.hasViewPermission())
 			return Promise.reject(new Error(_('Write permission is required for this action.')));
 
-		return ui.uploadFile('/tmp/nlbw-restore.tar.gz').then(function() {
+		const id = Array.from(window.crypto.getRandomValues(new Uint8Array(16)),
+			byte => byte.toString(16).padStart(2, '0')).join('');
+		return ui.uploadFile(`/tmp/nlbw-restore-${id}.tar.gz`).then(function() {
 			// rpcd file.exec kills long-running commands during a restore.
 			// The CGI child can finish even if its HTTP reader disconnects.
-			return fs.exec_direct('/usr/libexec/nlbwmon-action', [ 'restore' ], 'text').then(function(res) {
+			return fs.exec_direct('/usr/libexec/nlbwmon-action', [ 'restore', id ], 'text').then(function(res) {
 				var json = JSON.parse(res || '{}'),
 				    list = L.isObject(json) && json.restored;
 				if (!Array.isArray(list) || !list.length)
@@ -35,9 +37,11 @@ return view.extend({
 	},
 
 	handleArchiveDownload: function(hostname, ev) {
-		return fs.exec_direct('/usr/libexec/nlbwmon-action', [ 'backup' ], 'blob').then(function(blob) {
-			if (!blob.size)
-				throw new Error(_('No database archive was generated.'));
+		return fs.exec_direct('/usr/libexec/nlbwmon-action', [ 'backup-sized' ], 'blob').then(async function(response) {
+			const header = await response.slice(0, 11).text();
+			const blob = response.slice(11, response.size, 'application/gzip');
+			if (!/^\d{10}\n$/.test(header) || !blob.size || blob.size !== Number(header))
+				throw new Error(_('The database archive is incomplete.'));
 
 			var url = window.URL.createObjectURL(blob),
 			    date = new Date(),

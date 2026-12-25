@@ -1,7 +1,7 @@
 #!/bin/sh
 
 case "$1" in
-	backup|commit|restore)
+	backup|backup-sized|commit|restore)
 		exec 9>/var/lock/nlbwmon-action.lock || exit 1
 		flock -x 9 || exit 1
 		# Share the native init owner, including its inherited FD1000 lock.
@@ -14,7 +14,7 @@ esac
 
 case "$1" in
 
-	backup)
+	backup|backup-sized)
 		dbdir=$(uci -q get nlbwmon.@nlbwmon[0].database_directory)
 		dbdir=${dbdir:-/var/lib/nlbwmon}
 		if [ ! -d "$dbdir" ]; then
@@ -56,6 +56,11 @@ case "$1" in
 		archive=$(mktemp /tmp/nlbwmon-backup.XXXXXX) || exit 1
 		/bin/tar -C "$stage" -czf "$archive" . || exit 1
 		/bin/tar -tzf "$archive" >/dev/null || exit 1
+		if [ "$1" = backup-sized ]; then
+			# The CGI transport can finish a truncated HTTP 200 response.
+			size=$(wc -c < "$archive") || exit 1
+			printf '%010d\n' "$size" || exit 1
+		fi
 		/bin/cat "$archive"
 		exit $?
 	;;
@@ -134,12 +139,18 @@ case "$1" in
 		# A disconnected CGI reader must not interrupt the transaction or
 		# cleanup. Only the final result is written to the response pipe.
 		trap '' PIPE
-		if [ ! -f /tmp/nlbw-restore.tar.gz ]; then
+		case "$2" in *[!0-9a-f]*) exit 1 ;; esac
+		[ "${#2}" = 32 ] || exit 1
+		upload="/tmp/nlbw-restore-$2.tar.gz"
+		if [ ! -f "$upload" ] || [ -L "$upload" ]; then
 			echo "Unable to locate archive to restore" >&2
 			exit 1
 		fi
+		trap 'rm -f "$upload"' EXIT
 		dbdir=$(uci -q get nlbwmon.@nlbwmon[0].database_directory)
 		dbdir=${dbdir:-/var/lib/nlbwmon}
+		generations=$(uci -q get nlbwmon.@nlbwmon[0].database_generations)
+		interval=$(uci -q get nlbwmon.@nlbwmon[0].database_interval)
 		/bin/mkdir -p "$dbdir" || exit 1
 		stage=$(mktemp -d "$dbdir/.restore.XXXXXX") || exit 1
 		was_running=0
@@ -206,6 +217,7 @@ case "$1" in
 		cleanup_restore() {
 			status=$?
 			trap - EXIT HUP INT TERM
+			/bin/rm -f "$upload"
 			if [ "$committed" = 0 ]; then
 				# A signal can arrive during startup, after it published a new
 				# daemon. Retire that writer before touching its database files.
@@ -242,9 +254,9 @@ case "$1" in
 		trap cleanup_restore EXIT
 		trap 'exit 1' HUP INT TERM
 
-		# CGI upload owns its shared path independently. Work only from our
-		# private copy, and never unlink an archive a later upload may replace.
-		/bin/cp /tmp/nlbw-restore.tar.gz "$stage/archive.tar.gz" || exit 1
+		# Each browser request owns a distinct upload, including while
+		# waiting for another restore to release the service lock.
+		/bin/mv "$upload" "$stage/archive.tar.gz" || exit 1
 		listing=$(/bin/tar -tvzf "$stage/archive.tar.gz") || exit 1
 		# Compressed and plain encodings name the same period. Reject both
 		# ambiguous duplicates and links before any entry reaches tar -x.
@@ -267,7 +279,8 @@ case "$1" in
 			name=${file#./}
 			[ -f "$stage/new/$name" ] && [ ! -L "$stage/new/$name" ] || exit 1
 			period=${name%%.*}
-			/usr/sbin/nlbwmon -o "$stage/new" -V "$period" || exit 1
+			/usr/sbin/nlbwmon -o "$stage/new" -G "${generations:-10}" \
+				-I "${interval:-1}" -V "$period" || exit 1
 			targets="$targets $period.db $period.db.gz"
 		done
 
@@ -284,6 +297,14 @@ case "$1" in
 			service_touched=1
 			stop_accounting || exit 1
 		fi
+		# On failed shutdown persistence the daemon leaves a recovery
+		# database. Startup prefers it to the period we would replace.
+		for recovery in /tmp/0.db.gz /tmp/0.db; do
+			if [ -e "$recovery" ] || [ -L "$recovery" ]; then
+				echo "Pending accounting recovery; resolve it before restoring" >&2
+				exit 1
+			fi
+		done
 		for name in $targets; do
 			if [ -e "$dbdir/$name" ] || [ -L "$dbdir/$name" ]; then
 				[ -f "$dbdir/$name" ] && [ ! -L "$dbdir/$name" ] || exit 1
@@ -299,16 +320,21 @@ case "$1" in
 		for file in $files; do
 			name=${file#./}
 			/bin/mv "$stage/new/$name" "$dbdir/$name" || exit 1
-			res="${res:+$res, }\"$name\""
 		done
 		if [ "$was_running" = 1 ]; then
 			start_accounting || exit 1
 		fi
+		# A period boundary can pass between validation and startup cleanup.
+		for file in $files; do
+			name=${file#./}
+			[ -s "$dbdir/$name" ] || exit 1
+			res="${res:+$res, }\"$name\""
+		done
 		committed=1
 	;;
 
 	*)
-		echo "Usage: $0 {commit|download|periods|restore}" >&2
+		echo "Usage: $0 {backup|backup-sized|commit|download|periods|restore ID}" >&2
 		exit 1
 	;;
 esac

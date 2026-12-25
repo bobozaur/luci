@@ -5,7 +5,7 @@
 			"cgi-io": [ "exec" ],
 			"file": {
 				"/proc/sys/kernel/hostname": [ "read" ],
-				"/usr/libexec/nlbwmon-action backup": [ "exec" ],
+				"/usr/libexec/nlbwmon-action backup-sized": [ "exec" ],
 				"/usr/libexec/nlbwmon-action download *": [ "exec" ],
 				"/usr/libexec/nlbwmon-action periods": [ "exec" ],
 				"/usr/share/nlbwmon/protocols": [ "read" ]
@@ -19,9 +19,9 @@
 		},
 		"write": {
 			"file": {
-				"/tmp/nlbw-restore.tar.gz": [ "write" ],
+				"/tmp/nlbw-restore-????????????????????????????????.tar.gz": [ "write" ],
 				"/usr/libexec/nlbwmon-action commit": [ "exec" ],
-				"/usr/libexec/nlbwmon-action restore": [ "exec" ],
+				"/usr/libexec/nlbwmon-action restore ????????????????????????????????": [ "exec" ],
 				"/usr/share/nlbwmon/protocols": [ "write" ]
 			},
 			"ubus": {
