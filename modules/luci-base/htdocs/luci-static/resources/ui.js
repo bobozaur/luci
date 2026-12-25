@@ -5378,45 +5378,24 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 		 */
 		rollback(checked) {
 			if (checked) {
-				this.displayStatus('warning spinning',
-					E('p', _('Failed to confirm apply within %ds, waiting for rollback…')
-						.format(L.env.apply_rollback)));
-
-				const call = (r, data, duration) => {
-					if (r.status === 204) {
-						UI.prototype.changes.displayStatus('warning', [
-							E('h4', _('Configuration changes have been rolled back!')),
-							E('p', _('The device could not be reached within %d seconds after applying the pending changes, which caused the configuration to be rolled back for safety reasons. If you believe that the configuration changes are correct nonetheless, perform an unchecked configuration apply. Alternatively, you can dismiss this warning and edit changes before attempting to apply again, or revert all pending changes to keep the currently working configuration state.').format(L.env.apply_rollback)),
-							E('div', { 'class': 'button-row' }, [
-								E('button', {
-									'class': 'btn',
-									'click': L.bind(UI.prototype.changes.displayStatus, UI.prototype.changes, false)
-								}, [ _('Dismiss') ]), ' ',
-								E('button', {
-									'class': 'btn cbi-button-action important',
-									'click': L.bind(UI.prototype.changes.revert, UI.prototype.changes)
-								}, [ _('Revert changes') ]), ' ',
-								E('button', {
-									'class': 'btn cbi-button-negative important',
-									'click': L.bind(UI.prototype.changes.apply, UI.prototype.changes, false)
-								}, [ _('Apply unchecked') ])
-							])
-						]);
-
-						return;
-					}
-
-					const delay = isNaN(duration) ? 0 : Math.max(1000 - duration, 0);
-					window.setTimeout(() => {
-						request.request(L.url('admin/uci/confirm'), {
-							method: 'post',
-							timeout: L.env.apply_timeout * 1000,
-							query: { sid: L.env.sessionid, token: L.env.token }
-						}).then(call, call.bind(null, { status: 0, duration: 0 }));
-					}, delay);
-				};
-
-				call({ status: 0 });
+				this.displayStatus('warning', [
+					E('h4', _('Configuration changes have been rolled back!')),
+					E('p', _('Review the pending changes before applying them again.')),
+					E('div', { 'class': 'button-row' }, [
+						E('button', {
+							'class': 'btn',
+							'click': L.bind(this.displayStatus, this, false)
+						}, [ _('Dismiss') ]), ' ',
+						E('button', {
+							'class': 'btn cbi-button-action important',
+							'click': L.bind(this.revert, this)
+						}, [ _('Revert changes') ]), ' ',
+						E('button', {
+							'class': 'btn cbi-button-negative important',
+							'click': L.bind(this.apply, this, false)
+						}, [ _('Apply unchecked') ])
+					])
+				]);
 			}
 			else {
 				this.displayStatus('warning', [
@@ -5438,16 +5417,23 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 
 			this.displayStatus('notice');
 
-			if (override_token)
-				this.confirm_auth = { token: override_token };
+			const poll = () => {
+				const expired = Date.now() >= deadline;
+				if (expired && !checked)
+					return this.rollback(false);
+				if (expired)
+					this.displayStatus('warning spinning',
+						E('p', _('Waiting for the device to report the configuration outcome…')));
 
-			const call = (r, data, duration) => {
-				if (Date.now() >= deadline) {
-					window.clearTimeout(tt);
-					UI.prototype.changes.rollback(checked);
-					return;
-				}
-				else if (r.status === 200 || r.status === 204) {
+				request.request(L.url('admin/uci/confirm'), {
+					method: 'post',
+					timeout: L.env.apply_timeout * 1000,
+					query: checked ? { token: override_token, status_only: expired ? 1 : 0 } : { probe: 1 }
+				}).then(call, () => call({ status: 0 }));
+			};
+
+			const call = (r) => {
+				if (r.status === 200 || (!checked && r.status === 204)) {
 					document.dispatchEvent(new CustomEvent('uci-applied'));
 
 					UI.prototype.changes.setIndicator(0);
@@ -5463,14 +5449,21 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 					return;
 				}
 
-				const delay = isNaN(duration) ? 0 : Math.max(1000 - duration, 0);
-				window.setTimeout(() => {
-					request.request(L.url('admin/uci/confirm'), {
-						method: 'post',
-						timeout: L.env.apply_timeout * 1000,
-						query: UI.prototype.changes.confirm_auth
-					}).then(call, call.bind(null, { status: 0, duration: 0 }));
-				}, delay);
+				if (checked && r.status === 204) {
+					window.clearTimeout(tt);
+					return this.rollback(true);
+				}
+				if (checked && (r.status === 403 || r.status === 409 ||
+				    Date.now() >= deadline + L.env.apply_rollback * 1000)) {
+					window.clearTimeout(tt);
+					this.displayStatus('warning', [
+						E('h4', _('Configuration outcome unknown')),
+						E('p', _('Reconnect and check the active settings and pending changes before trying again.')),
+						E('button', { 'class': 'btn', 'click': () => window.location.reload() }, _('Reload'))
+					]);
+					return;
+				}
+				window.setTimeout(poll, 1000);
 			};
 
 			const tick = () => {
@@ -5490,7 +5483,7 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 			tick();
 
 			/* wait a few seconds for the settings to become effective */
-			window.setTimeout(call.bind(null, { status: 0 }), L.env.apply_holdoff * 1000);
+			window.setTimeout(poll, L.env.apply_holdoff * 1000);
 		},
 
 		/**
@@ -5549,12 +5542,13 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 					method: 'post',
 					query: { sid: L.env.sessionid, token: L.env.token }
 				}).then(r => {
-					if (r.status === (checked ? 200 : 204)) {
+					if (r.status === 200 || (!checked && r.status === 204)) {
 						let tok = null; try { tok = r.json(); } catch(e) {}
-						if (checked && tok !== null && typeof(tok) === 'object' && typeof(tok.token) === 'string')
-							UI.prototype.changes.confirm_auth = tok;
+						if (checked && (typeof(tok?.token) !== 'string' || !tok.token))
+							return UI.prototype.changes.displayStatus('warning',
+								E('p', _('No confirmation token was received. Check the configuration after rollback.')));
 
-						UI.prototype.changes.confirm(checked, Date.now() + L.env.apply_rollback * 1000);
+						UI.prototype.changes.confirm(checked, Date.now() + L.env.apply_rollback * 1000, tok?.token);
 					}
 					else if (checked && r.status === 204) {
 						UI.prototype.changes.displayStatus('notice',

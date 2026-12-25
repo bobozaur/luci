@@ -781,7 +781,11 @@ function rollback_pending() {
 	if (type(rv?.values?.rollback?.token) != 'string' ||
 	    type(rv?.values?.rollback?.session) != 'string' ||
 	    type(rv?.values?.rollback?.timeout) != 'int' ||
-	    rv.values.rollback.timeout <= now)
+	    rv.values.rollback.timeout <= now ||
+	    ubus.call('uci', 'apply_status', {
+	        ubus_rpc_session: rv.values.rollback.session,
+	        apply_id: rv.values.rollback.token
+	    })?.status != 'pending')
 	    return false;
 
 	return {
