@@ -1,9 +1,16 @@
 'use strict';
 'require view';
 'require fs';
+'require rpc';
 'require ui';
 
 var isReadonlyView = !L.hasViewPermission() || null;
+const replaceCrontab = rpc.declare({
+	object: 'luci.crontab',
+	method: 'replace',
+	params: [ 'previous', 'content' ],
+	expect: { result: '' }
+});
 
 return view.extend({
 	load: function() {
@@ -24,12 +31,20 @@ return view.extend({
 		if (!L.hasViewPermission())
 			return Promise.reject(new Error(_('Permission denied.')));
 
-		var value = (document.querySelector('textarea').value || '').trim().replace(/\r\n/g, '\n') + '\n';
+		const editor = document.querySelector('textarea');
+		const value = editor.value.replace(/\r\n/g, '\n').replace(/\n?$/, '\n');
 		var saved = false;
 
-		return fs.write('/etc/crontabs/root', value).then(function(rc) {
+		return replaceCrontab(this.original, value).then(result => {
+			if (result === 'busy')
+				throw new Error(_('The schedule is being updated. Try again shortly.'));
+			if (result === 'changed')
+				throw new Error(_('The schedule has changed. Reload the page before editing.'));
+			if (result !== 'ok')
+				throw new Error(_('Could not verify the new schedule. Reload the page to check it.'));
 			saved = true;
-			document.querySelector('textarea').value = value;
+			this.original = value;
+			editor.value = value;
 			return fs.exec('/etc/init.d/cron', [ 'reload' ]);
 		}).then(function(result) {
 			if (result.code !== 0)
@@ -42,6 +57,7 @@ return view.extend({
 	},
 
 	render: function(crontab) {
+		this.original = crontab ?? '';
 		return E([
 			E('h2', _('Scheduled Tasks')),
 			E('p', { 'class': 'cbi-section-descr' }, _('This is the system crontab in which scheduled tasks can be defined.')),

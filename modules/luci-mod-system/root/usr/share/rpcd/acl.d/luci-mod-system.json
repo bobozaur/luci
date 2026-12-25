@@ -123,11 +123,11 @@
 		},
 		"write": {
 			"file": {
-				"/etc/crontabs/root": [ "write" ],
 				"/etc/init.d/cron reload": [ "exec" ]
 			},
 			"ubus": {
-				"file": [ "exec", "write" ]
+				"file": [ "exec" ],
+				"luci.crontab": [ "replace" ]
 			}
 		}
 	},

@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: Apache-2.0
+'use strict';
+
+import { mkstemp, open, readfile, stat } from 'fs';
+
+function replaceCrontab(request) {
+	const previous = request.args.previous;
+	const content = request.args.content;
+	if (type(previous) != 'string' || type(content) != 'string')
+		return { result: 'invalid' };
+
+	// Serialize with Wi-Fi schedule updates without blocking rpcd on the
+	// dispatcher. A user may also have kept the editor open across a retry.
+	const lock = open('/tmp/wifi_schedule.lock', 'a', 0600);
+	if (!lock || !lock.lock('xn'))
+		return { result: 'busy' };
+
+	const path = '/etc/crontabs/root';
+	const current = readfile(path);
+	if ((current ?? '') != previous || (current == null && stat(path)))
+		return { result: 'changed' };
+
+	// Stage all bytes in an unlinked file. BusyBox opens the inherited
+	// descriptor and installs its own synced replacement in the cron spool.
+	const file = mkstemp();
+	if (!file || file.write(content) != length(content) || !file.flush() || !file.seek(0))
+		return { result: 'staging' };
+
+	const code = system([ '/usr/bin/crontab', `/proc/self/fd/${file.fileno()}` ]);
+	return { result: code === 0 ? 'ok' : 'failed' };
+}
+
+return {
+	'luci.crontab': {
+		replace: {
+			args: { previous: '', content: '' },
+			call: replaceCrontab
+		}
+	}
+};
