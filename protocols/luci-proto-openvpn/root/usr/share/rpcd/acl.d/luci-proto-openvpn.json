@@ -19,7 +19,7 @@
 			},
 			"ubus": {
 				"file": [ "remove", "write" ],
-				"luci.openvpn": [ "generateKey", "prepareProfile" ]
+				"luci.openvpn": [ "generateKey", "saveProfile" ]
 			},
 			"uci": [ "network" ]
 		}

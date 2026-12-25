@@ -22,10 +22,10 @@ const callGetSKeys = rpc.declare({
 	reject: true,
 });
 
-const callPrepareProfile = rpc.declare({
+const callSaveProfile = rpc.declare({
 	object: 'luci.openvpn',
-	method: 'prepareProfile',
-	params: [ 'ifname' ],
+	method: 'saveProfile',
+	params: [ 'ifname', 'content' ],
 	reject: true,
 });
 
@@ -1749,36 +1749,20 @@ return network.registerProtocol('openvpn', {
 		krc.wrap = 90;
 		krc.write = function(sid, value) { return; };
 
-		function clearConfig(sid) {
-			const config_name = `/etc/openvpn/${sid}/${sid}_config.cfg`;
-			return fs.remove(config_name).catch(err => {
-				if (err.name !== 'NotFoundError')
-					throw err;
-			}).then(() => {
-				uci.unset(ovconf.config, sid, 'config');
-			});
-		}
-
+		const cleared = new Set();
 		o = s.taboption('file', form.Button, '_clear', _('Clear'));
 		o.readonly = !L.hasViewPermission();
 		o.onclick = function(ev, sid) {
 			if (!L.hasViewPermission())
 				return Promise.reject(new Error(_('Permission denied.')));
-			let v = ovconf.getUIElement(sid);
-			// remove file, clear field, mark it changed and save
-			return clearConfig(sid).then(() => {
-				try {
-					v.setValue('');
-					if (v && v.node)
-						v.node.dispatchEvent(new Event('change', { bubbles: true }));
-				} catch (e) {}
-				ovconf.cfgvalue(sid, '');
-				if (s && s.map)
-					return s.map.save(null, true);
-			});
+			const widget = ovconf.getUIElement(sid);
+			widget.setValue('');
+			cleared.add(sid);
+			widget.node.dispatchEvent(new Event('change', { bubbles: true }));
 		};
 
-		ovconf = s.taboption('file', form.TextValue, 'ovpn_config', _('Raw OVPN config'));
+		ovconf = s.taboption('file', form.TextValue, 'ovpn_config', _('Raw OVPN config'),
+			_('Saving an edit creates a new file under /etc/openvpn. Clear removes the selection on Save. Previous and reverted files remain available for rollback and may contain private keys. Remove unused files only after checking that no profile needs them.'));
 		ovconf.rows = 20;
 		ovconf.optional = true;
 		ovconf.placeholder = _('Drag and drop an ovpn config file here');
@@ -1860,7 +1844,10 @@ return network.registerProtocol('openvpn', {
 
 		ovconf.load = function(sid) {
 			attachDragDrop(sid);
-			const config_name = uci.get(this.config, sid, 'config') || `/etc/openvpn/${sid}/${sid}_config.cfg`;
+			cleared.delete(sid);
+			const config_name = uci.get(this.config, sid, 'config');
+			if (!config_name)
+				return '';
 			return fs.read(config_name).then(content => {
 				// Match textarea.value so an unchanged Save does not rewrite the profile.
 				return content.replace(/\r\n?/g, '\n');
@@ -1877,18 +1864,16 @@ return network.registerProtocol('openvpn', {
 			});
 		};
 		ovconf.write = function(sid, value) {
-			const config_name = `/etc/openvpn/${sid}/${sid}_config.cfg`;
-			return callPrepareProfile(sid).then(result => {
-				if (result.error || result.path !== `/etc/openvpn/${sid}`)
-					throw new Error(result.error || _('Unable to create the OpenVPN profile directory.'));
-				return fs.write(config_name, value);
-			}).then(() => {
-				uci.set(this.config, sid, 'config', config_name);
+			return callSaveProfile(sid, value).then(result => {
+				if (result.error || !result.path?.startsWith(`/etc/openvpn/${sid}/profile-`))
+					throw new Error(result.error || _('Unable to save the OpenVPN profile.'));
+				uci.set(this.config, sid, 'config', result.path);
 			});
 		};
 		ovconf.remove = function(sid) {
-			if (this.isActive(sid) && this.cfgvalue(sid))
-				return clearConfig(sid);
+			// An unrelated Save must preserve the path of a missing or empty file.
+			if (this.isActive(sid) && (this.cfgvalue(sid) || cleared.has(sid)))
+				uci.unset(this.config, sid, 'config');
 		};
 		ovconf.rmempty = true;
 	},

@@ -60,13 +60,32 @@ function serverKeys(ifname) {
 }
 
 const methods = {
-	prepareProfile: {
-		args: { ifname: '' },
+	saveProfile: {
+		args: { ifname: '', content: '' },
 		call: function(req) {
+			let path, owned = false;
 			try {
-				return { path: profileDir(req.args.ifname, null, true) };
+				const content = req.args.content;
+				if (type(content) != 'string' || !length(content))
+					die('Missing OpenVPN profile');
+				const dir = profileDir(req.args.ifname, null, true);
+				const stamp = clock();
+				// Each edit gets its own UCI value. Other sessions, a running
+				// tunnel and a checked Apply can all still reference older files.
+				path = `${dir}/profile-${stamp[0]}-${stamp[1]}.cfg`;
+				const file = open(path, 'wx', 0o600);
+				if (!file)
+					die('Unable to create OpenVPN profile: %s', error());
+				owned = true;
+				const written = file.write(content) == length(content) && file.flush();
+				const closed = file.close();
+				if (!written || !closed || system([ '/bin/fsync', path, dir, openvpn_dir, '/etc' ]) !== 0)
+					die('Unable to save OpenVPN profile');
+				return { path };
 			}
 			catch (e) {
+				if (owned && !unlink(path))
+					return { error: `${e.message}; unable to remove incomplete profile ${path}` };
 				return { error: e.message };
 			}
 		}
