@@ -69,6 +69,7 @@ return view.extend({
 				}, [ _('Restore') ])
 			]),
 			E('h5', [ _('Download Database Backup') ]),
+			E('p', [ _('Backups include saved periods within the configured retention window. Older periods are excluded. The current period must fit the configured database limit.') ]),
 			E('p', [
 				E('button', {
 					'class': 'cbi-button',

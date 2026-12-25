@@ -12,11 +12,30 @@ case "$1" in
 	;;
 esac
 
+read_database_section() {
+	config_get dbdir "$1" database_directory /var/lib/nlbwmon
+	config_get generations "$1" database_generations 10
+	config_get interval "$1" database_interval 1
+	config_get limit "$1" database_limit 10000
+}
+
+read_database_config() {
+	# Read one revision in the same section order as the init script.
+	. /lib/functions.sh
+	dbdir=
+	config_load nlbwmon || return 1
+	config_foreach read_database_section nlbwmon
+	[ -n "$dbdir" ]
+}
+
+validate_period() {
+	/usr/sbin/nlbwmon -o "$1" -G "$generations" -I "$interval" -L "$limit" -V "$2"
+}
+
 case "$1" in
 
 	backup|backup-sized)
-		dbdir=$(uci -q get nlbwmon.@nlbwmon[0].database_directory)
-		dbdir=${dbdir:-/var/lib/nlbwmon}
+		read_database_config || exit 1
 		if [ ! -d "$dbdir" ]; then
 			echo "Unable to locate database directory" >&2
 			exit 1
@@ -48,6 +67,14 @@ case "$1" in
 			[ -s "$file" ] || exit 1
 			/bin/ln "$file" "$stage/$name" 2>/dev/null ||
 				/bin/cp "$file" "$stage/$name" || exit 1
+			# Startup cleans expired history. Only skip that specific
+			# outcome; an unreadable period must fail the whole backup.
+			validate_period "$stage" "$period"
+			case $? in
+				0) ;;
+				2) /bin/rm -f "$stage/$name" || exit 1; continue ;;
+				*) exit 1 ;;
+			esac
 			found=1
 		done
 		[ "$found" = 1 ] || { echo "No database periods to back up" >&2; exit 1; }
@@ -147,10 +174,7 @@ case "$1" in
 			exit 1
 		fi
 		trap 'rm -f "$upload"' EXIT
-		dbdir=$(uci -q get nlbwmon.@nlbwmon[0].database_directory)
-		dbdir=${dbdir:-/var/lib/nlbwmon}
-		generations=$(uci -q get nlbwmon.@nlbwmon[0].database_generations)
-		interval=$(uci -q get nlbwmon.@nlbwmon[0].database_interval)
+		read_database_config || exit 1
 		/bin/mkdir -p "$dbdir" || exit 1
 		stage=$(mktemp -d "$dbdir/.restore.XXXXXX") || exit 1
 		was_running=0
@@ -279,8 +303,7 @@ case "$1" in
 			name=${file#./}
 			[ -f "$stage/new/$name" ] && [ ! -L "$stage/new/$name" ] || exit 1
 			period=${name%%.*}
-			/usr/sbin/nlbwmon -o "$stage/new" -G "${generations:-10}" \
-				-I "${interval:-1}" -V "$period" || exit 1
+			validate_period "$stage/new" "$period" || exit 1
 			targets="$targets $period.db $period.db.gz"
 		done
 
