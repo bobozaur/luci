@@ -83,30 +83,34 @@ return view.extend({
 
 	loadData(period) {
 		const args = [ 'download', '-g', 'family,mac,ip,layer7', '-o', '-rx_bytes,-tx_bytes' ];
+		const token = this.dataRequest = {};
 
 		if (period)
 			args.push('-t', period);
 
-		return fs.exec_direct('/usr/libexec/nlbwmon-action', args, 'json').then(L.bind(function(res) {
-			if (!L.isObject(res) || !Array.isArray(res.columns) || !Array.isArray(res.data))
+		return fs.exec_direct('/usr/libexec/nlbwmon-action', args, 'json').then(async (res) => {
+			if (this.dataRequest !== token)
+				return;
+			if (!L.isObject(res) || !Array.isArray(res.columns) || !Array.isArray(res.data) ||
+			    !/^\d{4}-\d{2}-\d{2}$/.test(res.period) || (period && res.period !== period))
 				throw new Error(_('Malformed data received'));
 
+			const ip = res.columns.indexOf('ip');
+			const ipAddrs = ip < 0 ? [] : [ ...new Set(res.data.map(row => row[ip]).filter(Boolean)) ];
+			const names = ipAddrs.length
+				? await L.resolveDefault(callNetworkRrdnsLookup(ipAddrs, 1000, 1000), {}) : {};
+
+			if (this.dataRequest !== token)
+				return;
 			trafficData = res;
-			this.period = period || null;
-
-			const addrs = this.query(null, [ 'ip' ], null);
-			const ipAddrs = [];
-
-			for (let addr of addrs)
-				if (ipAddrs.indexOf(addr.ip) < 0)
-					ipAddrs.push(addr.ip);
-
-			if (ipAddrs.length)
-				return L.resolveDefault(callNetworkRrdnsLookup(ipAddrs, 1000, 1000), {}).then(function(res) {
-					hostNames = res;
-				});
-		}, this)).catch(function(err) {
+			hostNames = names;
+			this.period = res.period;
+			return true;
+		}).catch((err) => {
+			if (this.dataRequest !== token)
+				return;
 			ui.addNotification(null, _('Unable to fetch traffic statistic data: %s').format(err.message));
+			return false;
 		});
 	},
 
@@ -260,27 +264,38 @@ return view.extend({
 	},
 
 	renderPeriods() {
-		if (!trafficPeriods.length)
+		if (!this.period)
 			return E([]);
 
 		const choices = {};
 		const keys = [];
+		// The separate list and dump calls can straddle a rollover.
+		const periods = [ this.period, ...trafficPeriods.filter(pd => pd < this.period) ];
 
-		for (let i = trafficPeriods.length - 1; i >= 0; i--) {
+		for (let i = periods.length - 1; i >= 0; i--) {
 			// Restored periods can have gaps. Only their start dates are known.
-			const pd = i ? trafficPeriods[i] : '-';
+			const pd = periods[i];
 			keys.push(pd);
-			choices[pd] = i ? trafficPeriods[i] : _('Current (since %s)').format(trafficPeriods[i]);
+			choices[pd] = i ? pd : _('Current (since %s)').format(pd);
 		}
 
-		const dropdown = new ui.Dropdown('-', choices, { sort: keys, optional: false }).render();
+		const selector = new ui.Dropdown(this.period, choices, { sort: keys, optional: false });
+		const dropdown = selector.render();
 
 		dropdown.addEventListener('cbi-dropdown-change', ui.createHandlerFn(this, function(ev) {
 			ui.hideTooltip(ev);
 
-			const period = ev.detail.value.value != '-' ? ev.detail.value.value : null;
+			const period = ev.detail.value.value;
+			if (period === this.period) {
+				this.dataRequest = null;
+				return;
+			}
 
-			return this.loadData(period).then(L.bind(function() {
+			return this.loadData(period).then(L.bind(function(accepted) {
+				if (accepted === false)
+					selector.setValue(this.period);
+				if (!accepted)
+					return;
 				this.renderHostData();
 				this.renderLayer7Data();
 				this.renderIPv6Data();
@@ -772,11 +787,12 @@ return view.extend({
 	},
 
 	handleDownload(type, group, order) {
-		const args = [ 'download', '-f', type ];
+		if (!this.period) {
+			ui.addNotification(null, E('p', _('No traffic data available to export.')));
+			return;
+		}
 
-		// Export the period belonging to the accepted, displayed data.
-		if (this.period)
-			args.push('-t', this.period);
+		const args = [ 'download', '-e', '-f', type, '-t', this.period ];
 
 		if (group)
 			args.push('-g', group);
@@ -784,8 +800,12 @@ return view.extend({
 		if (order)
 			args.push('-o', order);
 
-		return fs.exec_direct('/usr/libexec/nlbwmon-action', args, 'blob').then(function(blob) {
-			const data = blob.slice(0, blob.size, (type == 'csv') ? 'text/csv' : 'application/json');
+		return fs.exec_direct('/usr/libexec/nlbwmon-action', args, 'blob').then(async function(blob) {
+			const trailer = '\nNLBW-OK\n';
+			if (blob.size <= trailer.length || await blob.slice(-trailer.length).text() !== trailer)
+				throw new Error(_('Incomplete traffic data'));
+
+			const data = blob.slice(0, -trailer.length, type == 'csv' ? 'text/csv' : 'application/json');
 			const name = 'nlbwmon-data.%s'.format(type);
 			const url = window.URL.createObjectURL(data);
 			const link = E('a', { 'style': 'display:none', 'href': url, 'download': name });

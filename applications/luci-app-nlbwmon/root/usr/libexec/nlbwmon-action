@@ -118,6 +118,7 @@ case "$1" in
 		shift
 
 		type=json
+		export_data=0
 		delim=,
 		period=
 		group_by=
@@ -125,6 +126,9 @@ case "$1" in
 
 		while [ -n "$1" ]; do
 			case "$1" in
+				-e)
+					export_data=1
+				;;
 				-f)
 					case "$2" in
 						csv|json) type=$2 ;;
@@ -162,10 +166,14 @@ case "$1" in
 			shift
 		done
 
-		exec /usr/sbin/nlbw -c $type -s$delim \
+		[ "$export_data" = 0 ] || [ -n "$period" ] || exit 1
+		/usr/sbin/nlbw -c "$type" -s"$delim" \
 			${period:+-t $period} \
 			${group_by:+-g "$group_by"} \
-			${order_by:+-o "$order_by"}
+			${order_by:+-o "$order_by"} || exit 1
+		# CGI sends status 200 before the child finishes. Only mark an
+		# export complete after nlbw has flushed all its output.
+		[ "$export_data" = 0 ] || printf '\nNLBW-OK\n'
 	;;
 
 	periods)
