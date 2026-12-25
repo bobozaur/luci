@@ -85,7 +85,8 @@ return view.extend({
 		s.rmempty = false;
 		s.anonymous = true;
 
-		o = s.option(form.Flag, 'enabled', _('Enable Wifi Schedule'));
+		o = s.option(form.Flag, 'enabled', _('Enable Wi-Fi schedule'),
+			_('Applying changes updates future jobs. Use the manual controls to change the current radio state.'));
 		o.optional = false;
 		o.rmempty = false;
 		o.validate = function(section_id, value) {

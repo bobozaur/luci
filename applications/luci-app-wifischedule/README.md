@@ -87,7 +87,9 @@ wifi_schedule.sh cron|cron-only|startup|start|stop|forcestop|recheck|getmodules|
     help: This description.
 ```
 
-Configuration changes are reconciled by the standard ucitrack service, including
-when the scheduling startup service is disabled. The browser does not retain a
-global apply listener. Read-only RPC access permits module inspection; radio
-control requires write access and one of the explicit manual commands.
+The standard ucitrack service rebuilds future jobs on Apply and rollback, even
+when the scheduling startup service is disabled. Applying a schedule leaves
+the current radios alone so a wireless client can confirm the change. Use the
+manual controls for an immediate change, or `wifi_schedule.sh cron` to reconcile
+the current window. Startup still applies the current window. Read-only RPC
+access permits module inspection; manual radio control requires write access.

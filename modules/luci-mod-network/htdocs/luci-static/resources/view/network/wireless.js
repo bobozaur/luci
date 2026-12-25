@@ -32,6 +32,7 @@ function show_client_wps(radioNet) {
 		connecting: _('Credentials received. Connecting to the access point…'),
 		waiting: _('Connected. Waiting for pending configuration changes to be applied or discarded before saving credentials.'),
 		saved: _('Credentials saved. The client will use them after restart.'),
+		reload_failed: _('Credentials saved. Reload wireless to apply them.'),
 		unconfirmed: _('Credential storage could not be confirmed. Check the saved wireless configuration.'),
 		conflict: _('The client configuration changed during enrollment. Credentials were not overwritten; start enrollment again after applying your changes.'),
 		cancelled: _('Enrollment cancelled or rejected by the access point.'),
@@ -732,8 +733,11 @@ var CBIWifiTxPowerValue = form.ListValue.extend({
 
 			this.value('', _('driver default'));
 
-			for (let p of pwrlist)
-				this.value(p.dbm, `${p.dbm} dBm (${p.mw} mW)`);
+			const wave = /\+wave\d+$/.test(uci.get('wireless', section_id, 'path') || '');
+			for (let p of pwrlist) {
+				if (!wave || p.dbm > 0)
+					this.value(p.dbm, `${p.dbm} dBm (${p.mw} mW)`);
+			}
 
 			return form.ListValue.prototype.load.apply(this, [section_id]);
 		}, this));
