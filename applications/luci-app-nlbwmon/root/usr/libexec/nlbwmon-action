@@ -30,8 +30,9 @@ case "$1" in
 		}
 		trap cleanup_backup EXIT
 		trap 'exit 1' HUP INT TERM
-		# The daemon publishes immutable inodes. Copy their stable contents
-		# while periodic commits continue under the init lock.
+		# Commits publish immutable inodes by rename. Pin each selected
+		# period without rewriting the database on flash, copying on FAT.
+		found=0
 		for file in "$dbdir"/*.db.gz "$dbdir"/*.db; do
 			[ -f "$file" ] && [ ! -L "$file" ] || continue
 			name=${file##*/}
@@ -42,8 +43,11 @@ case "$1" in
 				*) continue ;;
 			esac
 			[ ! -e "$stage/$period.db.gz" ] || continue
-			/bin/cp "$file" "$stage/$name" || exit 1
+			/bin/ln "$file" "$stage/$name" 2>/dev/null ||
+				/bin/cp "$file" "$stage/$name" || exit 1
+			found=1
 		done
+		[ "$found" = 1 ] || { echo "No database periods to back up" >&2; exit 1; }
 		/bin/tar -C "$stage" -c -z . -f -
 		exit $?
 	;;
@@ -254,6 +258,12 @@ case "$1" in
 		done
 
 		query_accounting || exit 1
+		# A registered instance may still be draining or awaiting respawn.
+		# Do not swap files underneath it or guess its restart intent.
+		if [ "$accounting_present" = 1 ] && [ "$accounting_running" != 1 ]; then
+			echo "Stop accounting or wait for it to finish starting before restoring" >&2
+			exit 1
+		fi
 		if [ "$accounting_running" = 1 ]; then
 			was_running=1
 			# Record intent before stop: cleanup also covers interruption inside it.

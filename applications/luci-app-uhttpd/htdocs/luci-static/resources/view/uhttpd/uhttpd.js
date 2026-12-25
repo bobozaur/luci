@@ -13,8 +13,22 @@ const callUhttpdChanges = rpc.declare({
 	reject: true
 });
 
-function getCertificateFiles(cert, key) {
-	return [ cert || '/etc/uhttpd.crt', key || '/etc/uhttpd.key' ];
+function getCertificateFiles(instance, sections) {
+	const https = s => L.toArray(s.listen_https).some(v => typeof(v) === 'string' && v.trim());
+	const files = s => https(s)
+		? [ s.cert || '/etc/uhttpd.crt', s.key || '/etc/uhttpd.key' ]
+		: [ s.cert, s.key ];
+
+	if (!https(instance))
+		throw new Error(_('This instance has no applied HTTPS listener.'));
+
+	const paths = files(instance);
+	for (const other of sections) {
+		if (other !== instance && other['.type'] === 'uhttpd' &&
+		    files(other).some(path => paths.includes(path)))
+			throw new Error(_('Another uHTTPd instance uses this certificate or key.'));
+	}
+	return paths;
 }
 
 function getAppliedCertificateFiles(map, section_id) {
@@ -40,7 +54,7 @@ function getAppliedCertificateFiles(map, section_id) {
 		const instance = config[section_id];
 		if (!instance || instance['.type'] !== 'uhttpd')
 			throw new Error(_('The applied uHTTPd instance is unavailable. Reload this page.'));
-		return getCertificateFiles(instance.cert, instance.key);
+		return getCertificateFiles(instance, Object.values(config));
 	});
 }
 
@@ -186,7 +200,7 @@ return view.extend({
 				});
 		};
 
-		o = s.taboption('general', form.Button, 'remove_conf', _('Remove configuration for certificate and key'), _('Permanently deletes this instance\'s configured certificate and key, then saves removal of its HTTPS settings. Use Save & Apply to activate the change. Deleted files are not restored by configuration rollback.'));
+		o = s.taboption('general', form.Button, 'remove_conf', _('Remove HTTPS configuration'), _('Remove HTTPS settings for this instance. Certificate and key files are retained for rollback and other instances.'));
 		o.inputstyle = 'remove';
 		o.readonly = !L.hasViewPermission();
 		o.onclick = function (ev, section_id) {
@@ -201,15 +215,13 @@ return view.extend({
 					throw new Error(_('Configure an HTTP listener for this instance before removing its HTTPS configuration.'));
 
 				return this.map.save(function() {
-					return removeCertificateFiles(getCertificateFiles(uci.get('uhttpd', section_id, 'cert'), uci.get('uhttpd', section_id, 'key'))).then(function() {
-						uci.unset('uhttpd', section_id, 'cert');
-						uci.unset('uhttpd', section_id, 'key');
-						uci.unset('uhttpd', section_id, 'listen_https');
-					});
+					uci.unset('uhttpd', section_id, 'cert');
+					uci.unset('uhttpd', section_id, 'key');
+					uci.unset('uhttpd', section_id, 'listen_https');
 				}, true);
 			})
 				.then(function() {
-					ui.addNotification(null, E('p', _('Certificate and key removed. Use Save & Apply to activate the saved HTTPS changes.')), 'info');
+					ui.addNotification(null, E('p', _('HTTPS settings removed. Use Save & Apply to activate the change.')), 'info');
 				})
 				.catch(function(error) {
 					ui.addNotification(null, E('p', _('Unable to complete certificate reset: %s').format(error.message)), 'error');
