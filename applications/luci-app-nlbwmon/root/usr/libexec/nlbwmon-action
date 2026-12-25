@@ -22,9 +22,11 @@ case "$1" in
 			exit 1
 		fi
 		stage=$(mktemp -d "$dbdir/.backup.XXXXXX") || exit 1
+		archive=
 		cleanup_backup() {
 			status=$?
 			trap - EXIT HUP INT TERM
+			[ -z "$archive" ] || /bin/rm -f "$archive" || status=1
 			/bin/rm -rf "$stage" || status=1
 			exit "$status"
 		}
@@ -43,12 +45,18 @@ case "$1" in
 				*) continue ;;
 			esac
 			[ ! -e "$stage/$period.db.gz" ] || continue
+			[ -s "$file" ] || exit 1
 			/bin/ln "$file" "$stage/$name" 2>/dev/null ||
 				/bin/cp "$file" "$stage/$name" || exit 1
 			found=1
 		done
 		[ "$found" = 1 ] || { echo "No database periods to back up" >&2; exit 1; }
-		/bin/tar -C "$stage" -c -z . -f -
+		# cgi-exec streams stdout without the child's exit status. Publish
+		# only a complete archive, keeping temporary output off flash.
+		archive=$(mktemp /tmp/nlbwmon-backup.XXXXXX) || exit 1
+		/bin/tar -C "$stage" -czf "$archive" . || exit 1
+		/bin/tar -tzf "$archive" >/dev/null || exit 1
+		/bin/cat "$archive"
 		exit $?
 	;;
 
@@ -123,6 +131,9 @@ case "$1" in
 	;;
 
 	restore)
+		# A disconnected CGI reader must not interrupt the transaction or
+		# cleanup. Only the final result is written to the response pipe.
+		trap '' PIPE
 		if [ ! -f /tmp/nlbw-restore.tar.gz ]; then
 			echo "Unable to locate archive to restore" >&2
 			exit 1
@@ -223,6 +234,9 @@ case "$1" in
 			else
 				echo "Prior database files retained at $stage/old" >&2
 			fi
+			if [ "$status" = 0 ] && [ "$committed" = 1 ]; then
+				printf '{ "restored": [ %s ] }' "$res"
+			fi
 			exit "$status"
 		}
 		trap cleanup_restore EXIT
@@ -291,7 +305,6 @@ case "$1" in
 			start_accounting || exit 1
 		fi
 		committed=1
-		printf '{ "restored": [ %s ] }' "$res"
 	;;
 
 	*)

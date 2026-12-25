@@ -13,12 +13,13 @@ return view.extend({
 			return Promise.reject(new Error(_('Write permission is required for this action.')));
 
 		return ui.uploadFile('/tmp/nlbw-restore.tar.gz').then(function() {
-			return fs.exec('/usr/libexec/nlbwmon-action', [ 'restore' ]).then(function(res) {
-				if (res.code != 0)
-					throw new Error(res.stderr || res.stdout);
-
-				var json = JSON.parse(res.stdout || '{}'),
-				    list = (L.isObject(json) && Array.isArray(json.restored)) ? json.restored : [];
+			// rpcd file.exec kills long-running commands during a restore.
+			// The CGI child can finish even if its HTTP reader disconnects.
+			return fs.exec_direct('/usr/libexec/nlbwmon-action', [ 'restore' ], 'text').then(function(res) {
+				var json = JSON.parse(res || '{}'),
+				    list = L.isObject(json) && json.restored;
+				if (!Array.isArray(list) || !list.length)
+					throw new Error(_('No completed restore was reported.'));
 
 				ui.showModal(_('Restore complete'), [
 					E('p', [ _('The following database files have been restored:') ]),
@@ -28,13 +29,16 @@ return view.extend({
 					])
 				]);
 			}).catch(function(err) {
-				ui.addNotification(null, E('p', [ _('Failed to restore backup archive: %s').format(err.message) ]));
+				ui.addNotification(null, E('p', [ _('Restore could not be confirmed. Check accounting before retrying: %s').format(err.message) ]));
 			});
 		});
 	},
 
 	handleArchiveDownload: function(hostname, ev) {
 		return fs.exec_direct('/usr/libexec/nlbwmon-action', [ 'backup' ], 'blob').then(function(blob) {
+			if (!blob.size)
+				throw new Error(_('No database archive was generated.'));
+
 			var url = window.URL.createObjectURL(blob),
 			    date = new Date(),
 			    name = 'nlbwmon-backup-%s-%04d-%02d-%02d.tar.gz'.format(hostname, date.getFullYear(), date.getMonth() + 1, date.getDate()),
