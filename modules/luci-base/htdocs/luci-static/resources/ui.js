@@ -5405,6 +5405,14 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 			}
 		},
 
+		unknownApplyOutcome() {
+			this.displayStatus('warning', [
+				E('h4', _('Configuration outcome unknown')),
+				E('p', _('Reconnect and check the active settings and pending changes before trying again.')),
+				E('button', { 'class': 'btn', 'click': () => window.location.reload() }, _('Reload'))
+			]);
+		},
+
 		/**
 		 * @private
 		 * @param {boolean} checked
@@ -5456,12 +5464,7 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 				if (checked && (r.status === 403 || r.status === 409 ||
 				    Date.now() >= deadline + L.env.apply_rollback * 1000)) {
 					window.clearTimeout(tt);
-					this.displayStatus('warning', [
-						E('h4', _('Configuration outcome unknown')),
-						E('p', _('Reconnect and check the active settings and pending changes before trying again.')),
-						E('button', { 'class': 'btn', 'click': () => window.location.reload() }, _('Reload'))
-					]);
-					return;
+					return this.unknownApplyOutcome();
 				}
 				window.setTimeout(poll, 1000);
 			};
@@ -5510,7 +5513,7 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 			this.displayStatus('notice spinning',
 				E('p', _('Starting configuration apply…')));
 
-			(new Promise((resolveFn, rejectFn) => {
+			return (new Promise((resolveFn, rejectFn) => {
 				if (!checked)
 					return resolveFn(false);
 
@@ -5536,17 +5539,17 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 							}, [ _('Apply unchecked') ])
 						])
 					]);
-				});
+				}, rejectFn);
 			})).then(checked => {
-				request.request(L.url('admin/uci', checked ? 'apply_rollback' : 'apply_unchecked'), {
+				return request.request(L.url('admin/uci', checked ? 'apply_rollback' : 'apply_unchecked'), {
 					method: 'post',
+					timeout: L.env.apply_rollback * 1000,
 					query: { sid: L.env.sessionid, token: L.env.token }
 				}).then(r => {
 					if (r.status === 200 || (!checked && r.status === 204)) {
 						let tok = null; try { tok = r.json(); } catch(e) {}
 						if (checked && (typeof(tok?.token) !== 'string' || !tok.token))
-							return UI.prototype.changes.displayStatus('warning',
-								E('p', _('No confirmation token was received. Check the configuration after rollback.')));
+							return this.unknownApplyOutcome();
 
 						UI.prototype.changes.confirm(checked, Date.now() + L.env.apply_rollback * 1000, tok?.token);
 					}
@@ -5567,7 +5570,7 @@ const UI = baseclass.extend(/** @lends LuCI.ui.prototype */ {
 							UI.prototype.changes.displayStatus(false);
 						}, L.env.apply_display * 1000);
 					}
-				});
+				}, () => this.unknownApplyOutcome());
 			}, this.displayStatus.bind(this, false));
 		},
 
