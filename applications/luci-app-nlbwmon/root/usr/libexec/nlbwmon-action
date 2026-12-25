@@ -179,6 +179,7 @@ case "$1" in
 		stage=$(mktemp -d "$dbdir/.restore.XXXXXX") || exit 1
 		was_running=0
 		service_touched=0
+		trial_started=0
 		files_touched=0
 		committed=0
 		retain_stage=0
@@ -281,6 +282,12 @@ case "$1" in
 					retain_stage=1
 				fi
 				if [ "$retain_stage" = 0 ] && [ "$files_touched" = 1 ]; then
+					# The original shutdown left no recovery file. A failed
+					# trial shutdown can leave rejected totals that would
+					# otherwise take precedence over the restored originals.
+					if [ "$trial_started" = 1 ]; then
+						/bin/rm -f /tmp/0.db /tmp/0.db.gz || { status=1; retain_stage=1; }
+					fi
 					for name in $targets; do
 						if [ -f "$stage/old/$name" ]; then
 							/bin/mv -f "$stage/old/$name" "$dbdir/$name" || { status=1; retain_stage=1; }
@@ -376,6 +383,7 @@ case "$1" in
 			/bin/mv "$stage/new/$name" "$dbdir/$name" || exit 1
 		done
 		if [ "$was_running" = 1 ]; then
+			trial_started=1
 			start_accounting || exit 1
 			query_accounting verify && [ "$accounting_running" = 1 ] || {
 				echo "Accounting settings changed during restore" >&2
