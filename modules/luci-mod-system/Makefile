@@ -7,7 +7,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_VERSION=$(PKG_SRC_VERSION)
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 LUCI_TITLE:=LuCI Administration - Global System Settings
 LUCI_DEPENDS:=+luci-base

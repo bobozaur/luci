@@ -31,7 +31,7 @@ return view.extend({
 		body.appendChild(E('hr'));
 		body.appendChild(E('button', {
 			'class': 'cbi-button cbi-button-action important',
-			'disabled': !L.hasViewPermission(),
+			'disabled': L.hasViewPermission() ? null : true,
 			'click': ui.createHandlerFn(this, 'handleReboot')
 		}, _('Perform reboot')));
 

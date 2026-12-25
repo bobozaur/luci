@@ -173,13 +173,13 @@ function renderChildTable(connection) {
 				E('button', {
 					'title': _('Start'),
 					'class': 'btn cbi-button cbi-button-positive',
-					'disabled': !L.hasViewPermission() || !isDown,
+					'disabled': L.hasViewPermission() && isDown ? null : true,
 					'click': ui.createHandlerFn(null, handleChildUp, childName)
 				}, [_('Start')]),
 				E('button', {
 					'title': _('Stop'),
 					'class': 'btn cbi-button cbi-button-negative',
-					'disabled': !L.hasViewPermission() || isDown,
+					'disabled': L.hasViewPermission() && !isDown ? null : true,
 					'click': ui.createHandlerFn(null, handleChildDown, childName)
 				}, [_('Stop')])
 			]
@@ -330,13 +330,13 @@ return view.extend({
 					E('button', {
 						'title': _('Start'),
 						'class': 'btn cbi-button cbi-button-positive',
-						'disabled': !L.hasViewPermission() || !isDown,
+						'disabled': L.hasViewPermission() && isDown ? null : true,
 						'click': ui.createHandlerFn(null, handleConnectionUp, connection.name)
 					}, [_('Start')]),
 					E('button', {
 						'title': _('Stop'),
 						'class': 'btn cbi-button cbi-button-negative',
-						'disabled': !L.hasViewPermission() || isDown,
+						'disabled': L.hasViewPermission() && !isDown ? null : true,
 						'click': ui.createHandlerFn(null, handleConnectionDown, connection.name)
 					}, [_('Stop')])
 				])

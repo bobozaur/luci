@@ -66,9 +66,10 @@ return view.extend({
 			if (!/^[A-Za-z0-9_]{1,7}$/.test(value))
 				return _('Use 1–7 letters, digits or underscores.');
 			for (let other of uci.sections('xl2tp', 'lns')) {
-				if (other['.name'] == section_id)
+				if (other['.name'] == section_id || other.enabled == '0' || !other.ppp_auth)
 					continue;
-				let prefix = this.map.lookupOption('ppp_ifname', other['.name'])[0]?.formvalue(other['.name']);
+				// Only the active modal has a widget. Other rows live in UCI.
+				const prefix = other.ppp_ifname;
 				if (prefix && (prefix.startsWith(value) || value.startsWith(prefix)))
 					return _('Server interface prefixes must not overlap.');
 			}
