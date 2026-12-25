@@ -18,8 +18,8 @@ PKG_VERSION=$(PKG_SRC_VERSION)
 
 LUCI_TITLE:=Turns WiFi on and off according to a schedule
 LUCI_DEPENDS:=+luci-base +wifischedule
-LUCI_EXTRA_DEPENDS:=wifischedule (>=1.1.0-r6)
-PKG_RELEASE:=6
+LUCI_EXTRA_DEPENDS:=wifischedule (>=1.1.0-r8)
+PKG_RELEASE:=7
 
 PKG_LICENSE:=ISC
 PKG_MAINTAINER:=Nils Koenig <openwrt@newk.it>
