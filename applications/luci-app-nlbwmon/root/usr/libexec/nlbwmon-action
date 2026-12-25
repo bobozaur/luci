@@ -32,6 +32,22 @@ validate_period() {
 	/usr/sbin/nlbwmon -o "$1" -G "$generations" -I "$interval" -L "$limit" -V "$2"
 }
 
+# Use the working directory as a reference to the original filesystem.
+# A hotplug mount must never redirect staging, publication or rollback.
+pin_directory() {
+	case "$dbdir" in
+		/*) configured_dir=$dbdir ;;
+		*) configured_dir=$PWD/$dbdir ;;
+	esac
+	cd -P "$configured_dir" || return 1
+}
+
+check_directory() {
+	[ . -ef "$configured_dir" ] && return 0
+	echo "Accounting directory changed during operation" >&2
+	return 1
+}
+
 case "$1" in
 
 	backup|backup-sized)
@@ -40,7 +56,8 @@ case "$1" in
 			echo "Unable to locate database directory" >&2
 			exit 1
 		fi
-		stage=$(mktemp -d "$dbdir/.backup.XXXXXX") || exit 1
+		pin_directory || exit 1
+		stage=$(mktemp -d ./.backup.XXXXXX) || exit 1
 		archive=
 		cleanup_backup() {
 			status=$?
@@ -54,7 +71,7 @@ case "$1" in
 		# Commits publish immutable inodes by rename. Pin each selected
 		# period without rewriting the database on flash, copying on FAT.
 		found=0
-		for file in "$dbdir"/*.db.gz "$dbdir"/*.db; do
+		for file in ./*.db.gz ./*.db; do
 			[ -f "$file" ] && [ ! -L "$file" ] || continue
 			name=${file##*/}
 			period=${name%%.*}
@@ -83,6 +100,7 @@ case "$1" in
 		archive=$(mktemp /tmp/nlbwmon-backup.XXXXXX) || exit 1
 		/bin/tar -C "$stage" -czf "$archive" . || exit 1
 		/bin/tar -tzf "$archive" >/dev/null || exit 1
+		check_directory || exit 1
 		if [ "$1" = backup-sized ]; then
 			# The CGI transport can finish a truncated HTTP 200 response.
 			size=$(wc -c < "$archive") || exit 1
@@ -176,7 +194,8 @@ case "$1" in
 		trap 'rm -f "$upload"' EXIT
 		read_database_config || exit 1
 		/bin/mkdir -p "$dbdir" || exit 1
-		stage=$(mktemp -d "$dbdir/.restore.XXXXXX") || exit 1
+		pin_directory || exit 1
+		stage=$(mktemp -d ./.restore.XXXXXX) || exit 1
 		was_running=0
 		service_touched=0
 		trial_started=0
@@ -290,11 +309,11 @@ case "$1" in
 					fi
 					for name in $targets; do
 						if [ -f "$stage/old/$name" ]; then
-							/bin/mv -f "$stage/old/$name" "$dbdir/$name" || { status=1; retain_stage=1; }
+							/bin/mv -f "$stage/old/$name" "./$name" || { status=1; retain_stage=1; }
 						else
 							case " $originals " in
 								*" $name "*) ;; # Original move did not happen.
-								*) /bin/rm -f "$dbdir/$name" || { status=1; retain_stage=1; } ;;
+								*) /bin/rm -f "./$name" || { status=1; retain_stage=1; } ;;
 							esac
 						fi
 					done
@@ -306,7 +325,7 @@ case "$1" in
 			if [ "$retain_stage" = 0 ]; then
 				/bin/rm -rf "$stage" || status=1
 			else
-				echo "Prior database files retained at $stage/old" >&2
+				echo "Prior database files retained at $configured_dir/${stage#./}/old on original storage" >&2
 			fi
 			if [ "$status" = 0 ] && [ "$committed" = 1 ]; then
 				printf '{ "restored": [ %s ] }' "$res"
@@ -345,6 +364,7 @@ case "$1" in
 			targets="$targets $period.db $period.db.gz"
 		done
 
+		check_directory || exit 1
 		query_accounting || exit 1
 		# A registered instance may still be draining or awaiting respawn.
 		# Do not swap files underneath it or guess its restart intent.
@@ -367,8 +387,8 @@ case "$1" in
 			fi
 		done
 		for name in $targets; do
-			if [ -e "$dbdir/$name" ] || [ -L "$dbdir/$name" ]; then
-				[ -f "$dbdir/$name" ] && [ ! -L "$dbdir/$name" ] || exit 1
+			if [ -e "./$name" ] || [ -L "./$name" ]; then
+				[ -f "./$name" ] && [ ! -L "./$name" ] || exit 1
 				originals="$originals $name"
 			fi
 		done
@@ -376,12 +396,13 @@ case "$1" in
 		# then identify completed moves even if a signal interrupts the loop.
 		files_touched=1
 		for name in $originals; do
-			/bin/mv "$dbdir/$name" "$stage/old/$name" || exit 1
+			/bin/mv "./$name" "$stage/old/$name" || exit 1
 		done
 		for file in $files; do
 			name=${file#./}
-			/bin/mv "$stage/new/$name" "$dbdir/$name" || exit 1
+			/bin/mv "$stage/new/$name" "./$name" || exit 1
 		done
+		check_directory || exit 1
 		if [ "$was_running" = 1 ]; then
 			trial_started=1
 			start_accounting || exit 1
@@ -393,9 +414,10 @@ case "$1" in
 		# A period boundary can pass between validation and startup cleanup.
 		for file in $files; do
 			name=${file#./}
-			[ -s "$dbdir/$name" ] || exit 1
+			[ -s "./$name" ] || exit 1
 			res="${res:+$res, }\"$name\""
 		done
+		check_directory || exit 1
 		committed=1
 	;;
 
