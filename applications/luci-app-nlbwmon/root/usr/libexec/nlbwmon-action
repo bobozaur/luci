@@ -186,6 +186,32 @@ case "$1" in
 		targets=
 		originals=
 
+		# procd serializes service operations, but not an independent UCI
+		# Apply. Check what the new daemon actually received at start.
+		check_command() {
+			local keys key arg flag dir gens intv capacity
+			json_select command || return 1
+			json_get_keys keys
+			for key in $keys; do
+				json_get_var arg "$key" || return 1
+				case "$flag" in
+					-o) dir=$arg ;;
+					-G) gens=$arg ;;
+					-I) intv=$arg ;;
+					-L) capacity=$arg ;;
+					'')
+						case "$arg" in
+							-P|-Z|/usr/sbin/nlbwmon) continue ;;
+							*) flag=$arg; continue ;;
+						esac
+					;;
+				esac
+				flag=
+			done
+			json_select .. || return 1
+			[ "$dir" = "$dbdir" ] && [ "$gens" = "$generations" ] &&
+				[ "$intv" = "$interval" ] && [ "$capacity" = "$limit" ]
+		}
 		query_accounting() {
 			state=$(ubus call service list '{"name":"nlbwmon"}') || return 1
 			parsed_state=$(jshn -r "$state") || return 1
@@ -207,7 +233,12 @@ case "$1" in
 			for instance in $instances; do
 				json_select "$instance" || return 1
 				json_get_var active running
-				[ "$active" != 1 ] || accounting_running=1
+				if [ "$active" = 1 ]; then
+					accounting_running=1
+					if [ "$1" = verify ]; then
+						check_command || return 1
+					fi
+				fi
 				json_select .. || return 1
 			done
 			return 0
@@ -346,6 +377,10 @@ case "$1" in
 		done
 		if [ "$was_running" = 1 ]; then
 			start_accounting || exit 1
+			query_accounting verify && [ "$accounting_running" = 1 ] || {
+				echo "Accounting settings changed during restore" >&2
+				exit 1
+			}
 		fi
 		# A period boundary can pass between validation and startup cleanup.
 		for file in $files; do
