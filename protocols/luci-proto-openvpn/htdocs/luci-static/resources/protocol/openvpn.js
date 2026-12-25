@@ -1864,9 +1864,15 @@ return network.registerProtocol('openvpn', {
 			});
 		};
 		ovconf.write = function(sid, value) {
+			const previous = uci.get(this.config, sid, 'config');
+			const directory = previous?.slice(0, Math.max(0, previous.lastIndexOf('/'))) || '/';
 			return callSaveProfile(sid, value).then(result => {
 				if (result.error || !result.path?.startsWith(`/etc/openvpn/${sid}/profile-`))
 					throw new Error(result.error || _('Unable to save the OpenVPN profile.'));
+				// Relative includes and certificates still live beside the
+				// original profile. Stage the working directory with its path.
+				if (previous && directory !== `/etc/openvpn/${sid}` && !uci.get(this.config, sid, 'cd'))
+					uci.set(this.config, sid, 'cd', directory);
 				uci.set(this.config, sid, 'config', result.path);
 			});
 		};
