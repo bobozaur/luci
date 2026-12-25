@@ -81,8 +81,9 @@ return view.extend({
 			o.depends('_period', 'absolute');
 
 		o = s.taboption('general', form.Value, '_interval', _('Due date'),
-			_('Day of month to restart the accounting period. Use negative values to count towards the end of month, e.g. "-5" to specify the 27th of July or the 24th of February.'));
+			_('Use 0 for the last day of the month or a negative number to count back from it. For example, -4 means July 27 or February 24 in a non-leap year. Dates outside a shorter month use the nearest day in that month.'));
 		o.rmempty = false;
+		o.datatype = 'and(integer,range(-30,31))';
 		o.cfgvalue = function(section_id) {
 			var value = +uci.get('nlbwmon', section_id, 'database_interval');
 			return !isNaN(value) ? value.toString() : null;
@@ -90,7 +91,8 @@ return view.extend({
 		o.write = writePeriod;
 		o.depends('_period', 'relative');
 		o.value('1', _('1 - Restart every 1st of month'));
-		o.value('-1', _('-1 - Restart every last day of month'));
+		o.value('0', _('0 - Restart every last day of month'));
+		o.value('-1', _('-1 - Restart on the second to last day of the month'));
 		o.value('-7', _('-7 - Restart a week before end of month'));
 
 		o = s.taboption('general', form.Value, '_date', _('Start date'),
@@ -111,6 +113,7 @@ return view.extend({
 		o = s.taboption('general', form.Value, '_days', _('Interval'),
 			_('Length of accounting interval in days.'));
 		o.rmempty = false;
+		o.datatype = 'and(uinteger,min(1))';
 		o.cfgvalue = function(section_id) {
 			var value = uci.get('nlbwmon', section_id, 'database_interval'),
 			    m = /^[0-9]{4}-[0-9]{2}-[0-9]{2}\/([0-9]+)$/.exec(value);
@@ -154,6 +157,7 @@ return view.extend({
 
 		o = s.taboption('advanced', form.Value, 'database_generations', _('Stored periods'),
 			_('Maximum number of accounting periods to keep, use zero to keep databases forever.'));
+		o.datatype = 'and(uinteger,max(2147483647))';
 
 		o = s.taboption('advanced', form.Value, 'commit_interval', _('Commit interval'),
 			_('Interval at which the temporary in-memory database is committed to the persistent database directory.'));
