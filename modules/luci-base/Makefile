@@ -8,7 +8,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-base
 PKG_VERSION=$(PKG_SRC_VERSION)
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 PKG_BUILD_FLAGS:=no-lto
 
 LUCI_TYPE:=mod
@@ -28,7 +28,7 @@ LUCI_DEPENDS:=\
 	+ucode-mod-ubus \
 	+ucode-mod-html \
 	+liblucihttp-ucode
-LUCI_EXTRA_DEPENDS:=rpcd (>=2026.10.04~d99f703e-r11)
+LUCI_EXTRA_DEPENDS:=rpcd (>=2026.10.04~d99f703e-r12)
 
 PKG_LICENSE:=Apache-2.0
 PKG_LICENSE_FILES:=LICENSE NOTICE
