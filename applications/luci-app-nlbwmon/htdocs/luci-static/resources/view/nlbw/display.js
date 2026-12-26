@@ -211,7 +211,7 @@ return view.extend({
 	},
 
 	query(filter, group, order) {
-		const columns = {}, records = {}, result = [];
+		const columns = {}, records = new Map(), result = [];
 
 		if (typeof(group) !== 'function' && typeof(group) !== 'object')
 			group = ['mac'];
@@ -239,21 +239,22 @@ return view.extend({
 				key = key.join(',');
 			}
 
-			if (!records.hasOwnProperty(key)) {
-				const rec = {};
+			let rec = records.get(key);
+			if (!rec) {
+				rec = {};
 
 				for (let col in columns)
 					rec[col] = record[columns[col]];
 
-				records[key] = rec;
+				records.set(key, rec);
 				result.push(rec);
 			}
 			else {
-				records[key].conns    += record[columns.conns];
-				records[key].rx_bytes += record[columns.rx_bytes];
-				records[key].rx_pkts  += record[columns.rx_pkts];
-				records[key].tx_bytes += record[columns.tx_bytes];
-				records[key].tx_pkts  += record[columns.tx_pkts];
+				rec.conns    += record[columns.conns];
+				rec.rx_bytes += record[columns.rx_bytes];
+				rec.rx_pkts  += record[columns.rx_pkts];
+				rec.tx_bytes += record[columns.tx_bytes];
+				rec.tx_pkts  += record[columns.tx_pkts];
 			}
 		}
 
@@ -324,14 +325,10 @@ return view.extend({
 		const trafData = [], connData = [];
 		let rx_total = 0, tx_total = 0, conn_total = 0;
 
+		// A protocol mapping change can split the connection count and
+		// the bytes of a single flow across two records.
 		const hostData = this.query(
-			function(c, r) {
-				return (r[c.rx_bytes] > 0 || r[c.tx_bytes] > 0);
-			},
-			['mac'],
-			//function(c, r) {
-			//	return (r[c.mac] !== '00:00:00:00:00:00') ? r[c.mac] : r[c.ip];
-			//},
+			null, ['mac'],
 			function(r1, r2) {
 				return ((r2.rx_bytes + r2.tx_bytes) - (r1.rx_bytes + r1.tx_bytes));
 			}
@@ -597,8 +594,10 @@ return view.extend({
 		this.pie('ipv6-share-pie', shareData);
 		this.pie('ipv6-hosts-pie', hostsData);
 
-		this.kpi('ipv6-hosts', '%.2f%%'.format(100 / (ds_total + v4_total + v6_total) * (ds_total + v6_total)));
-		this.kpi('ipv6-share', '%.2f%%'.format(100 / (rx4_total + rx6_total + tx4_total + tx6_total) * (rx6_total + tx6_total)));
+		const hosts = ds_total + v4_total + v6_total;
+		const bytes = rx4_total + rx6_total + tx4_total + tx6_total;
+		this.kpi('ipv6-hosts', '%.2f%%'.format(hosts ? 100 * (ds_total + v6_total) / hosts : 0));
+		this.kpi('ipv6-share', '%.2f%%'.format(bytes ? 100 * (rx6_total + tx6_total) / bytes : 0));
 		this.kpi('ipv6-rx', '%1024.2mB'.format(rx6_total));
 		this.kpi('ipv6-tx', '%1024.2mB'.format(tx6_total));
 	},
@@ -610,8 +609,7 @@ return view.extend({
 
 		const detailData = this.query(
 			function(c, r) {
-				return ((r[c.mac] === key || r[c.ip] === key) &&
-				        (r[c.rx_bytes] > 0 || r[c.tx_bytes] > 0));
+				return r[c.mac] === key || r[c.ip] === key;
 			},
 			[col],
 			function(r1, r2) {
