@@ -1885,15 +1885,15 @@ return view.extend({
 		o.default = '1';
 		o.optional = true;
 
-		o = s.option(form.Value, 'steering_flows', _('Steering flows (<abbr title="Receive Packet Steering">RPS</abbr>)'),
-			_('Directs packet flows to specific CPUs where the local socket owner listens (the local service).') + ' ' +
-			_('Note: this setting is for local services on the device only (not for forwarding).'));
+		o = s.option(form.Value, 'steering_flows', _('Receive Flow Steering (RFS) entries'),
+			_('Steer incoming packets to the CPU running the local service. This does not affect forwarded traffic.') + ' ' +
+			_('Linux rounds the entry count up to a power of two. Leave empty to disable.'));
 		o.value('', _('Standard: none'));
 		o.value('128', _('Suggested: 128'));
 		o.value('256', _('256'));
 		o.depends('packet_steering', '1');
 		o.depends('packet_steering', '2');
-		o.datatype = 'uinteger';
+		o.datatype = 'and(uinteger,max(536870912))';
 
 		if (dslModemType != null) {
 			s = m.section(form.TypedSection, 'dsl', _('DSL'));
