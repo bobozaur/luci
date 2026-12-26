@@ -1842,20 +1842,35 @@ return network.registerProtocol('openvpn', {
 			} catch (e) { }
 		}
 
+		// Match openvpn_workdir() in the netifd handler. Only an absolute
+		// profile supplies an implicit working directory for its includes.
+		function profileLocation(config, sid) {
+			const name = uci.get(config, sid, 'config');
+			if (!name)
+				return {};
+
+			const absolute = name.startsWith('/');
+			const directory = uci.get(config, sid, 'cd') ||
+				(absolute ? name.slice(0, name.lastIndexOf('/')) : '') || '/';
+			const base = directory.startsWith('/') ? directory : '/' + directory;
+
+			return { directory, path: absolute ? name : base.replace(/\/+$/, '') + '/' + name };
+		}
+
 		ovconf.load = function(sid) {
 			attachDragDrop(sid);
 			cleared.delete(sid);
-			const config_name = uci.get(this.config, sid, 'config');
-			if (!config_name)
+			const { path } = profileLocation(this.config, sid);
+			if (!path)
 				return '';
-			return fs.read(config_name).then(content => {
+			return fs.read(path).then(content => {
 				// Match textarea.value so an unchanged Save does not rewrite the profile.
 				return content.replace(/\r\n?/g, '\n');
 			}).catch(err => {
 				if (err.name === 'NotFoundError')
 					return '';
 				if (err.name === 'NoDataError')
-					return fs.stat(config_name).then(stat => {
+					return fs.stat(path).then(stat => {
 						if (stat.type === 'file' && stat.size === 0)
 							return '';
 						throw err;
@@ -1864,14 +1879,12 @@ return network.registerProtocol('openvpn', {
 			});
 		};
 		ovconf.write = function(sid, value) {
-			const previous = uci.get(this.config, sid, 'config');
-			const directory = previous?.slice(0, Math.max(0, previous.lastIndexOf('/'))) || '/';
+			const { directory } = profileLocation(this.config, sid);
 			return callSaveProfile(sid, value).then(result => {
 				if (result.error || !result.path?.startsWith(`/etc/openvpn/${sid}/profile-`))
 					throw new Error(result.error || _('Unable to save the OpenVPN profile.'));
-				// Relative includes and certificates still live beside the
-				// original profile. Stage the working directory with its path.
-				if (previous && directory !== `/etc/openvpn/${sid}` && !uci.get(this.config, sid, 'cd'))
+				// Keep relative includes and certificates in the original working directory.
+				if (directory && directory !== `/etc/openvpn/${sid}` && !uci.get(this.config, sid, 'cd'))
 					uci.set(this.config, sid, 'cd', directory);
 				uci.set(this.config, sid, 'config', result.path);
 			});
