@@ -538,7 +538,7 @@ return view.extend({
 		o = s.taboption('settings', form.Value, 'local_sta_update', _('Local sta update'), _('Local station information update interval (ms)'));
 		o.optional = true;
 		o.placeholder = 1000;
-		o.datatype = 'uinteger';
+		o.datatype = 'and(uinteger,min(1))';
 
 		o = s.taboption('settings', form.Value, 'max_retry_band', _('Max retry band'), _('Maximum number of consecutive times a station may be blocked by policy'));
 		o.optional = true;
@@ -634,7 +634,7 @@ return view.extend({
 		o.placeholder = 60000;
 		o.datatype = 'uinteger';
 
-		o = s.taboption('settings', form.Value, 'roam_kick_delay', _('Roam kick delay'), _('Timeout (ms) for client roam requests. usteer will kick the client after this times out.'));
+		o = s.taboption('settings', form.Value, 'roam_kick_delay', _('Roam kick delay'), _('Delay in milliseconds before disassociation at aggressiveness levels 3 and 4. At level 4, usteer also enforces the deadline locally.'));
 		o.optional = true;
 		o.placeholder = 10000;
 		o.datatype = 'uinteger';
