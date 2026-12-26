@@ -29,7 +29,7 @@ read_database_config() {
 }
 
 validate_period() {
-	/usr/sbin/nlbwmon -o "$1" -G "$generations" -I "$interval" -L "$limit" -V "$2"
+	/usr/sbin/nlbwmon -o "$1" -G "$generations" -I "$interval" -L "$limit" "${3:--V}" "$2"
 }
 
 # Use the working directory as a reference to the original filesystem.
@@ -368,8 +368,15 @@ case "$1" in
 			name=${file#./}
 			[ -f "$stage/new/$name" ] && [ ! -L "$stage/new/$name" ] || exit 1
 			period=${name%%.*}
-			validate_period "$stage/new" "$period" || exit 1
+			# Short months may have a pre-upgrade filename, e.g. 20260231.
+			# Include its counterpart in the same swap and rollback.
+			alternate=$(validate_period "$stage/new" "$period" -A) || exit 1
+			case "$alternate" in ''|*[!0-9]*) exit 1 ;; esac
+			[ "${#alternate}" = 8 ] || exit 1
 			targets="$targets $period.db $period.db.gz"
+			if [ "$alternate" != "$period" ]; then
+				targets="$targets $alternate.db $alternate.db.gz"
+			fi
 		done
 
 		check_directory || exit 1

@@ -37,8 +37,26 @@ function writeNetworks(section_id, value) {
 		uci.set('nlbwmon', section_id, 'local_network', newval);
 }
 
-function writeProtocols(section_id, value) {
-	return fs.write('/usr/share/nlbwmon/protocols', (value || '').trim().replace(/\r\n/g, '\n') + '\n');
+const protocolFile = '/usr/share/nlbwmon/protocols';
+
+function validateProtocols(section_id, value) {
+	const seen = new Set();
+	const lines = (value || '').split(/\r?\n/);
+
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i].trim();
+		if (!line)
+			continue;
+		const parts = /^(\d{1,3})[ \t]+(\d{1,5})[ \t]+(.+)$/.exec(line);
+		if (!parts || +parts[1] > 255 || +parts[2] > 65535)
+			return _('Invalid protocol, port or name on line %d.').format(i + 1);
+
+		const key = `${+parts[1]}:${+parts[2]}`;
+		if (seen.has(key))
+			return _('Duplicate protocol and port on line %d.').format(i + 1);
+		seen.add(key);
+	}
+	return true;
 }
 
 return view.extend({
@@ -175,13 +193,31 @@ return view.extend({
 			_('Database storage directory. One file per accounting period will be placed into this directory.'));
 
 
-		o = s.taboption('protocol', form.TextValue, '_protocols');
-		o.rows = 50;
-		o.load = function(section_id) {
-			return fs.trimmed('/usr/share/nlbwmon/protocols');
-		};
-		o.write = writeProtocols;
-		o.remove = writeProtocols;
+		const path = uci.get_first('nlbwmon', 'nlbwmon', 'protocol_database');
+		if (path && path !== protocolFile && uci.get_first('nlbwmon', 'nlbwmon', 'protocol_mapping') == null) {
+			o = s.taboption('protocol', form.DummyValue, '_protocols', _('Custom protocol file'));
+			o.default = path;
+		}
+		else {
+			o = s.taboption('protocol', form.TextValue, 'protocol_mapping', _('Protocol mappings'),
+				_('Edits take effect on Apply. Existing traffic keeps its recorded protocol and port.'));
+			o.rows = 50;
+			o.load = function(section_id) {
+				const value = uci.get('nlbwmon', section_id, this.option);
+				if (value != null)
+					return value.trim();
+				return fs.read(protocolFile).then(data => data.trim());
+			};
+			o.validate = validateProtocols;
+			o.write = function(section_id, value) {
+				// An intentionally empty mapping differs from an absent override.
+				uci.set('nlbwmon', section_id, this.option, (value || '').trim().replace(/\r\n/g, '\n') + '\n');
+			};
+			o.remove = function(section_id) {
+				if (this.cfgvalue(section_id))
+					this.write(section_id, '');
+			};
+		}
 
 		return m.render();
 	}
