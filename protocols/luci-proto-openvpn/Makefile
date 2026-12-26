@@ -7,11 +7,11 @@
 include $(TOPDIR)/rules.mk
 
 PKG_VERSION=$(PKG_SRC_VERSION)
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 
 LUCI_TITLE:=Support for OpenVPN
 LUCI_DEPENDS:=+openvpn
-LUCI_EXTRA_DEPENDS:=openvpn (>=2.7.7-r6)
+LUCI_EXTRA_DEPENDS:=openvpn (>=2.7.7-r7)
 LUCI_PKGARCH:=all
 
 PKG_LICENSE:=Apache-2.0
